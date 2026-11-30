@@ -3,7 +3,7 @@
 Vitrine de moda feminina (vestidos e conjuntos) publicada na AWS com back-end **serverless**, comunicação **orientada a eventos** e infraestrutura como código em **AWS CDK**.
 Projeto do Desafio 1 do Bootcamp (Commerce serverless na AWS).
 
-- **URL pública da loja:** `https://de0h5ke42myp9.cloudfront.net` 
+- **URL pública da loja:** https://de0h5ke42myp9.cloudfront.net 
 - **Repositório:** https://github.com/yngridAMatos/aura-closet-api
 - **Diagrama de arquitetura:** [`docs/arquitetura.svg`](docs/arquitetura.svg) (e o diagrama Mermaid abaixo)
 
