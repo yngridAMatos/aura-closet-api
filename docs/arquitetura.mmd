@@ -12,10 +12,11 @@ flowchart TB
 
   subgraph ASYNC[Fluxo assíncrono - processado em segundo plano]
     LP -. OrderCreated .-> EB[EventBridge<br/>aura-orders]
-    EB -.-> QN[SQS notificação<br/>+ DLQ]
-    EB -.-> QE[SQS estoque<br/>+ DLQ]
+    EB -.->|OrderCreated| QE[SQS estoque<br/>+ DLQ]
+    EB -.->|OrderConfirmed ou OrderRejected| QN[SQS notificação<br/>+ DLQ]
     QE -.-> LE[Lambda estoque]
     QN -.-> LN[Lambda notificação]
-    LE -.->|CONFIRMED ou REJECTED| DDB
+    LE -.->|atualiza status| DDB
+    LE -.->|resultado| EB
     LN -.-> SNS[SNS e-mail]
   end

@@ -47,13 +47,19 @@ export class ApiStack extends Stack {
     const stockQueue = makeQueue('StockQueue');
     const notifyQueue = makeQueue('NotifyQueue');
 
-    // Uma regra, dois destinos: cada evento OrderCreated é copiado para as duas filas.
-    const rule = new events.Rule(this, 'OrderCreatedRule', {
+    // Pedido criado -> fila de estoque.
+    const createdRule = new events.Rule(this, 'OrderCreatedRule', {
       eventBus: bus,
       eventPattern: { source: ['aura.orders'], detailType: ['OrderCreated'] },
     });
-    rule.addTarget(new targets.SqsQueue(stockQueue));
-    rule.addTarget(new targets.SqsQueue(notifyQueue));
+    createdRule.addTarget(new targets.SqsQueue(stockQueue));
+
+    // Resultado do estoque (confirmado ou rejeitado) -> fila de notificação.
+    const outcomeRule = new events.Rule(this, 'OrderOutcomeRule', {
+      eventBus: bus,
+      eventPattern: { source: ['aura.orders'], detailType: ['OrderConfirmed', 'OrderRejected'] },
+    });
+    outcomeRule.addTarget(new targets.SqsQueue(notifyQueue));
 
     // ---------- Lambdas ----------
     const makeFn = (name: string, file: string, environment: Record<string, string>, timeoutSec = 10) =>
@@ -87,9 +93,10 @@ export class ApiStack extends Stack {
     const getOrder = makeFn('GetOrderFn', 'getOrder.ts', tables);
     ordersTable.grantReadData(getOrder);
 
-    const reserveStock = makeFn('ReserveStockFn', 'reserveStock.ts', tables, 15);
+    const reserveStock = makeFn('ReserveStockFn', 'reserveStock.ts', { ...tables, EVENT_BUS_NAME: bus.eventBusName }, 15);
     productsTable.grantReadWriteData(reserveStock);
     ordersTable.grantReadWriteData(reserveStock);
+    bus.grantPutEventsTo(reserveStock);
     reserveStock.addEventSource(new SqsEventSource(stockQueue, { batchSize: 5, reportBatchItemFailures: true }));
 
     const notify = makeFn('NotifyFn', 'notify.ts', { TOPIC_ARN: topic.topicArn });
