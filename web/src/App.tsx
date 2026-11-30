@@ -6,6 +6,7 @@ import ProductCard from "./components/ProductCard";
 import {type CartItem, type Product} from './types.ts';
 import Footer from "./components/Footer.tsx";
 import CartDrawer from "./components/CartDrawer.tsx";
+import { fetchProducts } from "./api.ts";
 
 export default function App() {
  const [products, setProducts] = useState<Product[]>([]);
@@ -20,9 +21,8 @@ const [categorias, setCategorias] = useState<string[]>(['todos']);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/products.json')
-      .then((res) => res.json())
-      .then((data: Product[]) => {
+    fetchProducts()
+      .then((data) => {
         setProducts(data);
         const categoriasUnicas: string[] = Array.from(new Set(data.map((p: Product) => p.categoria)));
         setCategorias(['todos', ...categoriasUnicas]);
@@ -112,6 +112,7 @@ const [categorias, setCategorias] = useState<string[]>(['todos']);
         cart={cart}
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
+        onClearCart={() => setCart([])}
       />
 
      <Footer/>
