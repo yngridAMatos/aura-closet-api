@@ -24,11 +24,12 @@ flowchart TB
 
   subgraph ASYNC[Fluxo assíncrono - processado em segundo plano]
     LP -. OrderCreated .-> EB[EventBridge<br/>aura-orders]
-    EB -.-> QN[SQS notificação<br/>+ DLQ]
-    EB -.-> QE[SQS estoque<br/>+ DLQ]
+    EB -.->|OrderCreated| QE[SQS estoque<br/>+ DLQ]
+    EB -.->|OrderConfirmed ou OrderRejected| QN[SQS notificação<br/>+ DLQ]
     QE -.-> LE[Lambda estoque]
     QN -.-> LN[Lambda notificação]
-    LE -.->|CONFIRMED ou REJECTED| DDB
+    LE -.->|atualiza status| DDB
+    LE -.->|resultado| EB
     LN -.-> SNS[SNS e-mail]
   end
 ```
@@ -43,15 +44,15 @@ flowchart TB
 | Criar o pedido (`POST /api/orders`) | Síncrono até gravar | Valida, calcula o total com os preços do banco e responde `201` com o `orderId`. |
 | Consultar o pedido (`GET /api/orders/{id}`) | Síncrono | Leitura simples do status. |
 | Reservar estoque e confirmar o pedido | **Assíncrono** | Não precisa travar a resposta ao cliente; roda em fila, com retentativa e DLQ. |
-| Avisar a loja por e-mail | **Assíncrono** | Falha de e-mail não pode derrubar um pedido. |
+| Avisar a loja do resultado do pedido | **Assíncrono** | Falha de e-mail não pode derrubar um pedido. |
 
 ### Fluxo de um pedido
 
 1. O front envia `POST /api/orders` (nome, telefone opcional, itens). O preço **nunca** vem do navegador.
 2. A Lambda de pedidos grava o pedido como `PENDING` no DynamoDB e publica o evento `OrderCreated` no EventBridge.
-3. Uma regra do EventBridge copia o evento para duas filas SQS (cada uma com DLQ após 3 falhas).
+3. Uma regra do EventBridge entrega OrderCreated na fila de estoque (com DLQ após 3 falhas).
 4. A Lambda de estoque desconta o estoque **e** marca o pedido como `CONFIRMED` numa única transação do DynamoDB. Sem estoque, o pedido vira `REJECTED`.
-5. A Lambda de notificação publica no SNS, que envia o e-mail para a loja.
+5. Depois de decidir, a Lambda de estoque publica OrderConfirmed ou OrderRejected. Uma segunda regra leva esse resultado à fila de notificação, e a Lambda de notificação envia pelo SNS um e-mail que informa o resultado..
 6. Enquanto isso, o front consulta `GET /api/orders/{id}` a cada 2 s. Ao confirmar, libera o botão para enviar o pedido pelo WhatsApp.
 
 A Lambda de estoque é **idempotente**: o SQS entrega "pelo menos uma vez", então a mesma mensagem pode chegar duas vezes. A condição `status = PENDING` na transação garante que o estoque não seja descontado em dobro.

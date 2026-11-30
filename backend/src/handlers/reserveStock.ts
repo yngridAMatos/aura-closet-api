@@ -1,9 +1,30 @@
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import { GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
-import { ddb } from '../lib/clients';
+import { PutEventsCommand } from '@aws-sdk/client-eventbridge';
+import { ddb, eventBridge } from '../lib/clients';
 import { env } from '../lib/env';
 import type { OrderCreatedDetail } from '../lib/types';
+
+type Outcome = 'OrderConfirmed' | 'OrderRejected';
+
+// Publica o RESULTADO do processamento. A notificação por e-mail escuta estes eventos,
+// e não o OrderCreated, para que o e-mail diga se o pedido foi confirmado ou rejeitado.
+async function publishOutcome(tipo: Outcome, detail: OrderCreatedDetail, motivo?: string): Promise<void> {
+  const out = await eventBridge.send(
+    new PutEventsCommand({
+      Entries: [
+        {
+          EventBusName: env('EVENT_BUS_NAME'),
+          Source: 'aura.orders',
+          DetailType: tipo,
+          Detail: JSON.stringify({ ...detail, motivo }),
+        },
+      ],
+    }),
+  );
+  if (out.FailedEntryCount) throw new Error(`Falha ao publicar ${tipo}`);
+}
 
 // Consumidor ASSÍNCRONO (fila SQS alimentada pelo EventBridge).
 // Desconta o estoque e confirma o pedido na MESMA transação: ou acontece tudo, ou nada.
@@ -20,6 +41,7 @@ async function processOrder(detail: OrderCreatedDetail): Promise<void> {
     else quantidades.set(key, { id: i.id, tamanho: i.tamanho, quantidade: i.quantidade });
   }
 
+  let confirmado = false;
   try {
     await ddb.send(
       new TransactWriteCommand({
@@ -39,7 +61,7 @@ async function processOrder(detail: OrderCreatedDetail): Promise<void> {
               TableName: ordersTable,
               Key: { orderId },
               UpdateExpression: 'SET #s = :confirmed, updatedAt = :now',
-              // Idempotência: se a mensagem for entregue duas vezes, a 2ª falha aqui e é ignorada.
+              // Idempotência: se a mensagem for entregue duas vezes, a 2ª falha aqui.
               ConditionExpression: '#s = :pending',
               ExpressionAttributeNames: { '#s': 'status' },
               ExpressionAttributeValues: {
@@ -52,7 +74,7 @@ async function processOrder(detail: OrderCreatedDetail): Promise<void> {
         ],
       }),
     );
-    return;
+    confirmado = true;
   } catch (err) {
     const e = err as TransactionCanceledException;
     const falhouCondicao = e.name === 'TransactionCanceledException' &&
@@ -61,8 +83,19 @@ async function processOrder(detail: OrderCreatedDetail): Promise<void> {
     if (!falhouCondicao) throw err;
   }
 
+  if (confirmado) {
+    await publishOutcome('OrderConfirmed', detail);
+    return;
+  }
+
   const pedido = await ddb.send(new GetCommand({ TableName: ordersTable, Key: { orderId } }));
-  if (pedido.Item?.status !== 'PENDING') return; // já processado antes (entrega duplicada)
+  const statusAtual = pedido.Item?.status as string | undefined;
+
+  // Entrega repetida (ou nova tentativa depois de falhar ao publicar): o pedido já foi decidido.
+  // Republicamos o resultado para garantir que o aviso saia pelo menos uma vez.
+  if (statusAtual === 'CONFIRMED') return publishOutcome('OrderConfirmed', detail);
+  if (statusAtual === 'REJECTED') return publishOutcome('OrderRejected', detail, 'ESTOQUE_INSUFICIENTE');
+  if (statusAtual !== 'PENDING') return;
 
   try {
     await ddb.send(
@@ -81,8 +114,10 @@ async function processOrder(detail: OrderCreatedDetail): Promise<void> {
       }),
     );
   } catch (err) {
-    if ((err as Error).name !== 'ConditionalCheckFailedException') throw err;
+    if ((err as Error).name === 'ConditionalCheckFailedException') return;
+    throw err;
   }
+  await publishOutcome('OrderRejected', detail, 'ESTOQUE_INSUFICIENTE');
 }
 
 export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {

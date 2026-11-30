@@ -6,17 +6,27 @@ import type { OrderCreatedDetail } from '../lib/types';
 
 const brl = (v: number) => `R$ ${v.toFixed(2).replace('.', ',')}`;
 
-// Consumidor ASSÍNCRONO: avisa a loja por e-mail (SNS) que chegou um pedido.
+interface Envelope {
+  'detail-type': 'OrderConfirmed' | 'OrderRejected';
+  detail: OrderCreatedDetail & { motivo?: string };
+}
+
+// Consumidor ASSÍNCRONO: avisa a loja por e-mail (SNS) o RESULTADO de cada pedido.
 export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
   const batchItemFailures: SQSBatchItemFailure[] = [];
   for (const record of event.Records) {
     try {
-      const { detail } = JSON.parse(record.body) as { detail: OrderCreatedDetail };
+      const { 'detail-type': tipo, detail } = JSON.parse(record.body) as Envelope;
+      const curto = detail.orderId.slice(0, 8);
+      const confirmado = tipo === 'OrderConfirmed';
+
       const linhas = detail.itens.map(
         (i) => `- ${i.quantidade}x ${i.nome} (tam. ${i.tamanho}) - ${brl(i.precoUnitario * i.quantidade)}`,
       );
       const mensagem = [
-        `Novo pedido na Aura Closet: ${detail.orderId}`,
+        confirmado
+          ? `PEDIDO CONFIRMADO: estoque reservado. Pedido ${detail.orderId}`
+          : `PEDIDO REJEITADO: algum item ficou sem estoque (nada foi descontado). Pedido ${detail.orderId}`,
         `Cliente: ${detail.cliente.nome}${detail.cliente.telefone ? ` (${detail.cliente.telefone})` : ''}`,
         '',
         ...linhas,
@@ -27,7 +37,9 @@ export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
       await sns.send(
         new PublishCommand({
           TopicArn: env('TOPIC_ARN'),
-          Subject: `Novo pedido Aura Closet #${detail.orderId.slice(0, 8)}`,
+          Subject: confirmado
+            ? `Pedido CONFIRMADO Aura Closet #${curto}`
+            : `Pedido REJEITADO (sem estoque) Aura Closet #${curto}`,
           Message: mensagem,
         }),
       );

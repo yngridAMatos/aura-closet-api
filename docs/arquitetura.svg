@@ -36,6 +36,7 @@
 <line x1="375" y1="486" x2="375" y2="528" class="arr" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
 <line x1="175" y1="586" x2="175" y2="628" class="arr" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
 <line x1="450" y1="558" x2="538" y2="558" class="arr" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<path d="M450 540 L500 540 L500 358 L352 358" fill="none" class="arr" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
 <rect class="c-teal" x="300" y="636" width="14" height="14" rx="2" stroke-width="0.5"/><text class="ts" x="322" y="644" dominant-baseline="central">Fluxo síncrono (resposta imediata)</text>
 <rect class="c-coral" x="300" y="660" width="14" height="14" rx="2" stroke-width="0.5"/><text class="ts" x="322" y="668" dominant-baseline="central">Fluxo assíncrono (setas tracejadas)</text>
 </svg>
