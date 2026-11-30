@@ -1,0 +1,128 @@
+import * as path from 'node:path';
+import { Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import type * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as lambda from 'aws-cdk-lib/aws-lambda';
+import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
+import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
+import * as logs from 'aws-cdk-lib/aws-logs';
+import * as sns from 'aws-cdk-lib/aws-sns';
+import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
+import type { Construct } from 'constructs';
+
+export interface ApiStackProps extends StackProps {
+  productsTable: dynamodb.ITable;
+  ordersTable: dynamodb.ITable;
+  notificationEmail?: string;
+}
+
+export class ApiStack extends Stack {
+  public readonly httpApi: apigwv2.HttpApi;
+
+  constructor(scope: Construct, id: string, props: ApiStackProps) {
+    super(scope, id, props);
+    const { productsTable, ordersTable } = props;
+    const handlersDir = path.join(__dirname, '../../backend/src/handlers');
+
+    // ---------- Mensageria (assíncrono) ----------
+    const bus = new events.EventBus(this, 'OrdersBus', { eventBusName: 'aura-orders' });
+
+    const topic = new sns.Topic(this, 'NewOrderTopic', { displayName: 'Aura Closet - novos pedidos' });
+    if (props.notificationEmail) {
+      topic.addSubscription(new subs.EmailSubscription(props.notificationEmail));
+    }
+
+    const makeQueue = (name: string) => {
+      const dlq = new sqs.Queue(this, `${name}Dlq`, { retentionPeriod: Duration.days(14), enforceSSL: true });
+      return new sqs.Queue(this, name, {
+        visibilityTimeout: Duration.seconds(90),
+        enforceSSL: true,
+        deadLetterQueue: { queue: dlq, maxReceiveCount: 3 }, // 3 falhas -> vai para a DLQ
+      });
+    };
+    const stockQueue = makeQueue('StockQueue');
+    const notifyQueue = makeQueue('NotifyQueue');
+
+    // Uma regra, dois destinos: cada evento OrderCreated é copiado para as duas filas.
+    const rule = new events.Rule(this, 'OrderCreatedRule', {
+      eventBus: bus,
+      eventPattern: { source: ['aura.orders'], detailType: ['OrderCreated'] },
+    });
+    rule.addTarget(new targets.SqsQueue(stockQueue));
+    rule.addTarget(new targets.SqsQueue(notifyQueue));
+
+    // ---------- Lambdas ----------
+    const makeFn = (name: string, file: string, environment: Record<string, string>, timeoutSec = 10) =>
+      new nodejs.NodejsFunction(this, name, {
+        entry: path.join(handlersDir, file),
+         projectRoot: path.join(__dirname, '../../backend'),
+        depsLockFilePath: path.join(__dirname, '../../backend/package-lock.json'),
+        handler: 'handler',
+        runtime: lambda.Runtime.NODEJS_22_X,
+        architecture: lambda.Architecture.ARM_64,
+        memorySize: 256,
+        timeout: Duration.seconds(timeoutSec),
+        environment,
+        bundling: { minify: true, target: 'node22' },
+        logGroup: new logs.LogGroup(this, `${name}Logs`, {
+          retention: logs.RetentionDays.ONE_WEEK,
+          removalPolicy: RemovalPolicy.DESTROY,
+        }),
+      });
+
+    const tables = { PRODUCTS_TABLE: productsTable.tableName, ORDERS_TABLE: ordersTable.tableName };
+
+    const listProducts = makeFn('ListProductsFn', 'listProducts.ts', tables);
+    productsTable.grantReadData(listProducts);
+
+    const createOrder = makeFn('CreateOrderFn', 'createOrder.ts', { ...tables, EVENT_BUS_NAME: bus.eventBusName });
+    productsTable.grantReadData(createOrder);
+    ordersTable.grantReadWriteData(createOrder);
+    bus.grantPutEventsTo(createOrder);
+
+    const getOrder = makeFn('GetOrderFn', 'getOrder.ts', tables);
+    ordersTable.grantReadData(getOrder);
+
+    const reserveStock = makeFn('ReserveStockFn', 'reserveStock.ts', tables, 15);
+    productsTable.grantReadWriteData(reserveStock);
+    ordersTable.grantReadWriteData(reserveStock);
+    reserveStock.addEventSource(new SqsEventSource(stockQueue, { batchSize: 5, reportBatchItemFailures: true }));
+
+    const notify = makeFn('NotifyFn', 'notify.ts', { TOPIC_ARN: topic.topicArn });
+    topic.grantPublish(notify);
+    notify.addEventSource(new SqsEventSource(notifyQueue, { batchSize: 5, reportBatchItemFailures: true }));
+
+    // ---------- API HTTP (síncrono) ----------
+    this.httpApi = new apigwv2.HttpApi(this, 'HttpApi', {
+      apiName: 'aura-closet-api',
+      createDefaultStage: false,
+    });
+    // Limite de requisições: protege o orçamento e o estoque contra abuso.
+    new apigwv2.HttpStage(this, 'DefaultStage', {
+      httpApi: this.httpApi,
+      autoDeploy: true,
+      throttle: { rateLimit: 20, burstLimit: 40 },
+    });
+
+    // As rotas já incluem o prefixo /api, então o CloudFront repassa o caminho sem reescrever.
+    this.httpApi.addRoutes({
+      path: '/api/products',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: new HttpLambdaIntegration('ProductsIntegration', listProducts),
+    });
+    this.httpApi.addRoutes({
+      path: '/api/orders',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: new HttpLambdaIntegration('CreateOrderIntegration', createOrder),
+    });
+    this.httpApi.addRoutes({
+      path: '/api/orders/{orderId}',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: new HttpLambdaIntegration('GetOrderIntegration', getOrder),
+    });
+  }
+}

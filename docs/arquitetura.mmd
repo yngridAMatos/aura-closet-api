@@ -1,0 +1,21 @@
+flowchart TB
+  U[Navegador] --> CF[CloudFront<br/>URL pública + cache]
+
+  subgraph SYNC[Fluxo síncrono - o cliente espera a resposta]
+    CF -->|"/ e /como-fiz (estático)"| S3[(S3 privado<br/>front React)]
+    CF -->|"/api/*"| APIGW[API Gateway<br/>HTTP API]
+    APIGW -->|GET /api/products| LC[Lambda catálogo]
+    APIGW -->|POST e GET /api/orders| LP[Lambda pedidos]
+    LC --> DDB[(DynamoDB<br/>Produtos e Pedidos)]
+    LP --> DDB
+  end
+
+  subgraph ASYNC[Fluxo assíncrono - processado em segundo plano]
+    LP -. OrderCreated .-> EB[EventBridge<br/>aura-orders]
+    EB -.-> QN[SQS notificação<br/>+ DLQ]
+    EB -.-> QE[SQS estoque<br/>+ DLQ]
+    QE -.-> LE[Lambda estoque]
+    QN -.-> LN[Lambda notificação]
+    LE -.->|CONFIRMED ou REJECTED| DDB
+    LN -.-> SNS[SNS e-mail]
+  end
