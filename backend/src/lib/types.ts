@@ -1,7 +1,23 @@
 export type OrderStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'FAILED';
 
+/** Conteúdo gerado pelo Amazon Bedrock para enriquecer um produto. */
+export interface Enriquecimento {
+  descricaoDetalhada: string;
+  tagsEstilo: string[];
+  ocasioes: string[];
+  dicasCombinacao: string[];
+}
+
+/** Rastreia COMO e QUANDO o enriquecimento foi gerado (transparência e idempotência). */
+export interface EnriquecimentoMeta {
+  modelo: string;
+  versao: number;
+  geradoEm: string;
+  hashOrigem: string;
+}
+
 /** Item da tabela de produtos. `estoque` guarda a quantidade por tamanho, ex.: { M: 3, G: 1 }. */
-export interface ProductRecord {
+export interface ProductRecord extends Partial<Enriquecimento> {
   id: number;
   nome: string;
   categoria: string;
@@ -9,10 +25,12 @@ export interface ProductRecord {
   imagem: string;
   descricao: string;
   estoque: Record<string, number>;
+  textoIndexacao?: string;
+  enriquecimento?: EnriquecimentoMeta;
 }
 
-/** Formato público do produto: igual ao `Product` que o front já usa. */
-export interface PublicProduct {
+/** Formato público do produto: compatível com o `Product` que o front já usa (campos novos são opcionais). */
+export interface PublicProduct extends Partial<Enriquecimento> {
   id: number;
   nome: string;
   categoria: string;
@@ -20,6 +38,8 @@ export interface PublicProduct {
   preco: number;
   imagem: string;
   descricao: string;
+  /** true quando os textos extras vieram de IA (o front deve sinalizar isso ao cliente). */
+  geradoPorIA?: boolean;
 }
 
 export interface OrderItemRequest {
@@ -61,5 +81,10 @@ export function toPublicProduct(p: ProductRecord): PublicProduct {
     preco: p.preco,
     imagem: p.imagem,
     descricao: p.descricao,
+    descricaoDetalhada: p.descricaoDetalhada,
+    tagsEstilo: p.tagsEstilo,
+    ocasioes: p.ocasioes,
+    dicasCombinacao: p.dicasCombinacao,
+    geradoPorIA: p.enriquecimento ? true : undefined,
   };
 }

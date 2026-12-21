@@ -5,6 +5,7 @@ import type { Construct } from 'constructs';
 export class DataStack extends Stack {
   public readonly productsTable: dynamodb.Table;
   public readonly ordersTable: dynamodb.Table;
+  public readonly searchIndexTable: dynamodb.Table;
 
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
@@ -22,7 +23,17 @@ export class DataStack extends Stack {
       removalPolicy: RemovalPolicy.DESTROY,
     });
 
+    // Índice vetorial (Desafio 2): um documento por produto (e, na Fase 2, por trecho da base de conhecimento).
+    // Guarda o texto consolidado e o embedding em binário. Com poucas dezenas de documentos,
+    // um Scan + similaridade de cosseno na Lambda é mais barato e simples que OpenSearch ou Aurora.
+    this.searchIndexTable = new dynamodb.Table(this, 'SearchIndexTable', {
+      partitionKey: { name: 'docId', type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
     new CfnOutput(this, 'ProductsTableName', { value: this.productsTable.tableName });
     new CfnOutput(this, 'OrdersTableName', { value: this.ordersTable.tableName });
+    new CfnOutput(this, 'SearchIndexTableName', { value: this.searchIndexTable.tableName });
   }
 }
