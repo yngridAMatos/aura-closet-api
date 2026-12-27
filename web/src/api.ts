@@ -20,6 +20,30 @@ export interface OrderView {
   motivo?: string;
 }
 
+export interface SearchResponse {
+  query: string;
+  total: number;
+  resultados: (Product & { score: number })[];
+}
+
+export interface AssistantMessage {
+  papel: 'user' | 'assistant';
+  texto: string;
+}
+
+export interface AssistantFonte {
+  tipo: 'produto' | 'politica';
+  id: string;
+  titulo: string;
+}
+
+export interface AssistantAnswer {
+  resposta: string;
+  fontes: AssistantFonte[];
+  fundamentada: boolean;
+  geradoPorIA: boolean;
+}
+
 // Mesma origem do site: o CloudFront encaminha /api/* para o API Gateway (sem CORS).
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -31,13 +55,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+const postJson = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
 export const fetchProducts = () => request<Product[]>('/api/products');
 
-export const createOrder = (order: OrderRequest) =>
-  request<CreatedOrder>('/api/orders', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(order),
-  });
+export const createOrder = (order: OrderRequest) => request<CreatedOrder>('/api/orders', postJson(order));
 
 export const getOrder = (orderId: string) => request<OrderView>(`/api/orders/${orderId}`);
+
+/** Busca semântica. A consulta vai normalizada (minúsculas) para aproveitar o cache do CloudFront. */
+export const searchProducts = (q: string) =>
+  request<SearchResponse>(`/api/search?q=${encodeURIComponent(q.trim().toLowerCase())}`);
+
+export const askAssistant = (pergunta: string, historico: AssistantMessage[]) =>
+  request<AssistantAnswer>('/api/assistant', postJson({ pergunta, historico }));
