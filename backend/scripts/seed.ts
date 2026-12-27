@@ -1,44 +1,41 @@
-// Carrega o catálogo (web/public/products.json) na tabela de produtos do DynamoDB.
-// Uso (dentro de backend/):  PRODUCTS_TABLE=<nome-da-tabela> npm run seed
+// Carga manual do catálogo (opcional: o deploy já faz isso sozinho via Custom Resource).
+// Útil para reprocessar sem novo deploy. Dentro de backend/:
+//   PRODUCTS_TABLE=... SEARCH_INDEX_TABLE=... AWS_REGION=us-east-1 npm run seed
+// Opções:  --force  refaz o enriquecimento e os embeddings    --no-ai  só grava o catálogo básico
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { createBedrockClient } from '../src/ai/bedrock';
+import { readAiConfig } from '../src/ai/config';
+import { runSeed, type CatalogProduct } from '../src/seed/runSeed';
 
-interface ProdutoJson {
-  id: number;
-  nome: string;
-  categoria: string;
-  tamanhos: string[];
-  preco: number;
-  imagem: string;
-  descricao: string;
-}
-
-const tabela = process.env.PRODUCTS_TABLE;
-if (!tabela) {
-  console.error('Defina PRODUCTS_TABLE (veja o output ProductsTableName do deploy).');
+const args = new Set(process.argv.slice(2));
+const productsTable = process.env.PRODUCTS_TABLE;
+const indexTable = process.env.SEARCH_INDEX_TABLE;
+if (!productsTable || !indexTable) {
+  console.error('Defina PRODUCTS_TABLE e SEARCH_INDEX_TABLE (outputs da stack AuraClosetData).');
   process.exit(1);
 }
-const estoqueInicial = Number(process.env.SEED_STOCK ?? 5);
-
-const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
 async function main() {
-  const arquivo = path.resolve(process.cwd(), '../web/public/products.json');
-  const produtos = JSON.parse(await readFile(arquivo, 'utf-8')) as ProdutoJson[];
+  const config = readAiConfig();
+  const arquivo = path.resolve(process.cwd(), 'data/catalog.json');
+  const produtos = JSON.parse(await readFile(arquivo, 'utf-8')) as CatalogProduct[];
+  const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 
-  for (const p of produtos) {
-    const { tamanhos, ...resto } = p;
-    const item = {
-      ...resto,
-      nome: p.nome.trim(),
-      estoque: Object.fromEntries(tamanhos.map((t) => [t.trim().toUpperCase(), estoqueInicial])),
-    };
-    await client.send(new PutCommand({ TableName: tabela, Item: item }));
-    console.log(`ok: ${item.id} - ${item.nome}`);
-  }
-  console.log(`${produtos.length} produtos carregados em ${tabela}.`);
+  const resumo = await runSeed(produtos, {
+    ddb,
+    ai: args.has('--no-ai') ? undefined : createBedrockClient(config),
+    config,
+    productsTable: productsTable!,
+    indexTable: indexTable!,
+    initialStock: Number(process.env.SEED_STOCK ?? 5),
+    force: args.has('--force'),
+    log: (m) => console.log(m),
+  });
+  console.log('\nResumo:', JSON.stringify(resumo, null, 2));
+  if (resumo.falhas.length > 0) process.exitCode = 1;
 }
 
 main().catch((err) => {

@@ -13,6 +13,9 @@ import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
+
 
 export interface ApiStackProps extends StackProps {
   productsTable: dynamodb.ITable;
@@ -37,15 +40,35 @@ export class ApiStack extends Stack {
     }
 
     const makeQueue = (name: string) => {
-      const dlq = new sqs.Queue(this, `${name}Dlq`, { retentionPeriod: Duration.days(14), enforceSSL: true });
-      return new sqs.Queue(this, name, {
+      const dlq = new sqs.Queue(this, `${name}Dlq`, {
+        retentionPeriod: Duration.days(14),
+        enforceSSL: true,
+      });
+      const queue = new sqs.Queue(this, name, {
         visibilityTimeout: Duration.seconds(90),
         enforceSSL: true,
         deadLetterQueue: { queue: dlq, maxReceiveCount: 3 }, // 3 falhas -> vai para a DLQ
       });
+
+      const dlqAlarm = new cloudwatch.Alarm(this, `${name}DlqAlarm`, {
+        alarmDescription: `Mensagens na DLQ de ${name} (Aura Closet)`,
+        metric: dlq.metricApproximateNumberOfMessagesVisible({
+          period: Duration.minutes(1),
+          statistic: 'Maximum',
+        }),
+        threshold: 0,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+        evaluationPeriods: 1,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+      dlqAlarm.addAlarmAction(new cwActions.SnsAction(topic));
+
+      return { queue, dlq };
     };
-    const stockQueue = makeQueue('StockQueue');
-    const notifyQueue = makeQueue('NotifyQueue');
+
+    const { queue: stockQueue } = makeQueue('StockQueue');
+    const { queue: notifyQueue } = makeQueue('NotifyQueue');
+
 
     // Pedido criado -> fila de estoque.
     const createdRule = new events.Rule(this, 'OrderCreatedRule', {
