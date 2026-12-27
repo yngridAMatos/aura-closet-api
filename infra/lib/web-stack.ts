@@ -11,6 +11,9 @@ export interface WebStackProps extends StackProps {
 }
 
 export class WebStack extends Stack {
+  public readonly siteBucket: s3.Bucket;
+  public readonly siteUrl: string;
+
   constructor(scope: Construct, id: string, props: WebStackProps) {
     super(scope, id, props);
 
@@ -67,6 +70,18 @@ function handler(event) {
           cachePolicy: productsCache,
           originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
         },
+      
+        ...(this.node.tryGetContext('searchCache') === 'true'
+          ? {
+              '/api/search': {
+                origin: apiOrigin,
+                allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+                viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+                cachePolicy: cloudfront.CachePolicy.USE_ORIGIN_CACHE_CONTROL_HEADERS_QUERY_STRINGS,
+                originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+              },
+            }
+          : {}),
         '/api/*': {
           origin: apiOrigin,
           allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
@@ -77,17 +92,32 @@ function handler(event) {
       },
     });
 
-    // Publica o build do front (web/dist). O vídeo de ~60 MB exige mais memória/disco na Lambda do deploy.
-    new s3deploy.BucketDeployment(this, 'DeploySite', {
-      sources: [s3deploy.Source.asset(path.join(__dirname, '../../web/dist'))],
+    const distDir = path.join(__dirname, '../../web/dist');
+
+    const assets = new s3deploy.BucketDeployment(this, 'DeploySite', {
+      sources: [s3deploy.Source.asset(distDir)],
       destinationBucket: siteBucket,
-      distribution,
-      distributionPaths: ['/*'],
-      memoryLimit: 1024,
+      exclude: ['index.html'],
+      memoryLimit: 1024, // o vídeo de ~60 MB exige mais memória/disco na Lambda do deploy
       ephemeralStorageSize: Size.gibibytes(2),
-      prune: true,
+      prune: false,
     });
 
-    new CfnOutput(this, 'SiteUrl', { value: `https://${distribution.distributionDomainName}` });
+    const shell = new s3deploy.BucketDeployment(this, 'DeployShell', {
+      sources: [s3deploy.Source.asset(distDir)],
+      destinationBucket: siteBucket,
+      exclude: ['*'],
+      include: ['index.html'],
+      cacheControl: [s3deploy.CacheControl.noCache()],
+      memoryLimit: 1024,
+      ephemeralStorageSize: Size.gibibytes(2),
+      prune: false,
+    });
+    shell.node.addDependency(assets); // o index.html só entra depois dos arquivos que ele referencia
+
+    this.siteBucket = siteBucket;
+    this.siteUrl = `https://${distribution.distributionDomainName}`;
+
+    new CfnOutput(this, 'SiteUrl', { value: this.siteUrl });
   }
 }

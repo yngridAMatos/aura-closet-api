@@ -1,6 +1,6 @@
 import { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
-import type { AiConfig } from './config.ts';
-import type { AiClient } from './types.ts';
+import type { AiConfig } from './config';
+import type { AiClient } from './types';
 
 export function createBedrockClient(
   config: AiConfig,
