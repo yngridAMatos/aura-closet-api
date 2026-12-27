@@ -15,6 +15,8 @@ export class DataStack extends Stack {
       partitionKey: { name: 'id', type: dynamodb.AttributeType.NUMBER },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       removalPolicy: RemovalPolicy.DESTROY, // projeto de bootcamp: `cdk destroy` limpa tudo
+      // GEO: qualquer mudança de preço, estoque ou texto dispara a republicação das páginas estáticas.
+      stream: dynamodb.StreamViewType.NEW_IMAGE,
     });
 
     this.ordersTable = new dynamodb.Table(this, 'OrdersTable', {
@@ -23,7 +25,7 @@ export class DataStack extends Stack {
       removalPolicy: RemovalPolicy.DESTROY,
     });
 
-    // Índice vetorial (Desafio 2): um documento por produto (e, na Fase 2, por trecho da base de conhecimento).
+    // Índice vetorial (Desafio 2): um documento por produto e por texto da base de conhecimento.
     // Guarda o texto consolidado e o embedding em binário. Com poucas dezenas de documentos,
     // um Scan + similaridade de cosseno na Lambda é mais barato e simples que OpenSearch ou Aurora.
     this.searchIndexTable = new dynamodb.Table(this, 'SearchIndexTable', {

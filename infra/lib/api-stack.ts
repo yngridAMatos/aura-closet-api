@@ -13,6 +13,8 @@ import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subs from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
+import { bedrockInvokePolicy } from './bedrock-policy';
+import type { AiSettings } from './config';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 
@@ -20,6 +22,8 @@ import * as cwActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 export interface ApiStackProps extends StackProps {
   productsTable: dynamodb.ITable;
   ordersTable: dynamodb.ITable;
+  searchIndexTable: dynamodb.ITable;
+  ai: AiSettings;
   notificationEmail?: string;
 }
 
@@ -28,7 +32,7 @@ export class ApiStack extends Stack {
 
   constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id, props);
-    const { productsTable, ordersTable } = props;
+    const { productsTable, ordersTable, searchIndexTable, ai } = props;
     const handlersDir = path.join(__dirname, '../../backend/src/handlers');
 
     // ---------- Mensageria (assíncrono) ----------
@@ -126,13 +130,35 @@ export class ApiStack extends Stack {
     topic.grantPublish(notify);
     notify.addEventSource(new SqsEventSource(notifyQueue, { batchSize: 5, reportBatchItemFailures: true }));
 
+    // ---------- IA: busca semântica e assistente RAG (Desafio 2) ----------
+    const aiEnv = {
+      PRODUCTS_TABLE: productsTable.tableName,
+      SEARCH_INDEX_TABLE: searchIndexTable.tableName,
+      TEXT_MODEL_ID: ai.textModelId,
+      EMBED_MODEL_ID: ai.embedModelId,
+      EMBED_DIMENSIONS: String(ai.embedDimensions),
+    };
+
+    // Busca: só precisa do modelo de embeddings (e a leitura do índice e dos produtos).
+    const searchFn = makeFn('SearchFn', 'searchProducts.ts', { ...aiEnv, SEARCH_MIN_SCORE: '0.2' }, 20);
+    productsTable.grantReadData(searchFn);
+    searchIndexTable.grantReadData(searchFn);
+    searchFn.addToRolePolicy(bedrockInvokePolicy(this, [ai.embedModelId]));
+
+    // Assistente: embeddings para recuperar + modelo de texto para responder.
+    const assistantFn = makeFn('AssistantFn', 'assistant.ts', { ...aiEnv, ASSISTANT_MIN_SCORE: '0.2', ASSISTANT_DAILY_LIMIT: '300' }, 28);
+    productsTable.grantReadData(assistantFn);
+    // leitura do índice + escrita do contador da cota diária (trava de custo do modelo de texto)
+    searchIndexTable.grantReadWriteData(assistantFn);
+    assistantFn.addToRolePolicy(bedrockInvokePolicy(this, [ai.embedModelId, ai.textModelId]));
+
     // ---------- API HTTP (síncrono) ----------
     this.httpApi = new apigwv2.HttpApi(this, 'HttpApi', {
       apiName: 'aura-closet-api',
       createDefaultStage: false,
     });
     // Limite de requisições: protege o orçamento e o estoque contra abuso.
-    new apigwv2.HttpStage(this, 'DefaultStage', {
+    const stage = new apigwv2.HttpStage(this, 'DefaultStage', {
       httpApi: this.httpApi,
       autoDeploy: true,
       throttle: { rateLimit: 20, burstLimit: 40 },
@@ -154,5 +180,23 @@ export class ApiStack extends Stack {
       methods: [apigwv2.HttpMethod.GET],
       integration: new HttpLambdaIntegration('GetOrderIntegration', getOrder),
     });
+    const searchRoutes = this.httpApi.addRoutes({
+      path: '/api/search',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: new HttpLambdaIntegration('SearchIntegration', searchFn),
+    });
+    const assistantRoutes = this.httpApi.addRoutes({
+      path: '/api/assistant',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: new HttpLambdaIntegration('AssistantIntegration', assistantFn),
+    });
+
+        // Limites mais baixos nas rotas que chamam o Bedrock (protegem o orçamento de IA).
+    const cfnStage = stage.node.defaultChild as apigwv2.CfnStage;
+    cfnStage.routeSettings = {
+      'GET /api/search': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
+      'POST /api/assistant': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
+    };
+    stage.node.addDependency(...searchRoutes, ...assistantRoutes);
   }
 }

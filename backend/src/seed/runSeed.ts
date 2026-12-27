@@ -1,20 +1,10 @@
-import { createHash } from "node:crypto";
-import {
-  GetCommand,
-  PutCommand,
-  UpdateCommand,
-  type DynamoDBDocumentClient,
-} from "@aws-sdk/lib-dynamodb";
-import {
-  buildIndexText,
-  ENRICH_VERSION,
-  enrichProduct,
-  originHash,
-} from "../ai/enrich";
-import type { AiConfig } from "../ai/config";
-import type { AiClient } from "../ai/types";
-import { encodeVector } from "../ai/vector";
-import type { Enriquecimento } from "../lib/types";
+import { createHash } from 'node:crypto';
+import { GetCommand, PutCommand, UpdateCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { buildIndexText, ENRICH_VERSION, enrichProduct, originHash } from '../ai/enrich';
+import type { AiConfig } from '../ai/config';
+import type { AiClient } from '../ai/types';
+import { encodeVector } from '../ai/vector';
+import type { Enriquecimento } from '../lib/types';
 
 export interface CatalogProduct {
   id: number;
@@ -46,11 +36,10 @@ export interface SeedSummary {
   enriquecimentoIgnorado: number;
   indexados: number;
   indexacaoIgnorada: number;
-  falhas: { id: number; etapa: "enriquecimento" | "indexacao"; erro: string }[];
+  falhas: { id: number; etapa: 'enriquecimento' | 'indexacao'; erro: string }[];
 }
 
-const sha256 = (valor: unknown) =>
-  createHash("sha256").update(JSON.stringify(valor)).digest("hex");
+const sha256 = (valor: unknown) => createHash('sha256').update(JSON.stringify(valor)).digest('hex');
 
 /**
  * Carga IDEMPOTENTE do catálogo. Pode rodar quantas vezes quiser:
@@ -58,19 +47,8 @@ const sha256 = (valor: unknown) =>
  *  - o Bedrock só é chamado quando o conteúdo (ou o modelo/versão do prompt) mudou;
  *  - uma falha de IA em um produto não impede o catálogo básico de ficar disponível.
  */
-export async function runSeed(
-  products: CatalogProduct[],
-  opts: SeedOptions,
-): Promise<SeedSummary> {
-  const {
-    ddb,
-    ai,
-    config,
-    productsTable,
-    indexTable,
-    initialStock,
-    force = false,
-  } = opts;
+export async function runSeed(products: CatalogProduct[], opts: SeedOptions): Promise<SeedSummary> {
+  const { ddb, ai, config, productsTable, indexTable, initialStock, force = false } = opts;
   const log = opts.log ?? (() => undefined);
   const resumo: SeedSummary = {
     total: products.length,
@@ -85,24 +63,22 @@ export async function runSeed(
     const agora = new Date().toISOString();
 
     // 1) Dados básicos + estoque inicial (só se ainda não existir).
-    const estoqueInicial = Object.fromEntries(
-      p.tamanhos.map((t) => [t.trim().toUpperCase(), initialStock]),
-    );
+    const estoqueInicial = Object.fromEntries(p.tamanhos.map((t) => [t.trim().toUpperCase(), initialStock]));
     await ddb.send(
       new UpdateCommand({
         TableName: productsTable,
         Key: { id: p.id },
         UpdateExpression:
-          "SET nome = :nome, categoria = :categoria, preco = :preco, imagem = :imagem, " +
-          "descricao = :descricao, estoque = if_not_exists(estoque, :estoque), updatedAt = :now",
+          'SET nome = :nome, categoria = :categoria, preco = :preco, imagem = :imagem, ' +
+          'descricao = :descricao, estoque = if_not_exists(estoque, :estoque), updatedAt = :now',
         ExpressionAttributeValues: {
-          ":nome": p.nome.trim(),
-          ":categoria": p.categoria,
-          ":preco": p.preco,
-          ":imagem": p.imagem,
-          ":descricao": p.descricao.trim(),
-          ":estoque": estoqueInicial,
-          ":now": agora,
+          ':nome': p.nome.trim(),
+          ':categoria': p.categoria,
+          ':preco': p.preco,
+          ':imagem': p.imagem,
+          ':descricao': p.descricao.trim(),
+          ':estoque': estoqueInicial,
+          ':now': agora,
         },
       }),
     );
@@ -113,19 +89,9 @@ export async function runSeed(
     // 2) Enriquecimento com Bedrock (pulado se a origem não mudou).
     let texto: string;
     try {
-      const atual = await ddb.send(
-        new GetCommand({
-          TableName: productsTable,
-          Key: { id: p.id },
-          ConsistentRead: true,
-        }),
-      );
+      const atual = await ddb.send(new GetCommand({ TableName: productsTable, Key: { id: p.id }, ConsistentRead: true }));
       const hash = originHash(p, config.textModelId);
-      if (
-        !force &&
-        atual.Item?.enriquecimento?.hashOrigem === hash &&
-        typeof atual.Item.textoIndexacao === "string"
-      ) {
+      if (!force && atual.Item?.enriquecimento?.hashOrigem === hash && typeof atual.Item.textoIndexacao === 'string') {
         texto = atual.Item.textoIndexacao;
         resumo.enriquecimentoIgnorado++;
         log(`enriquecimento já atualizado: ${p.id}`);
@@ -137,20 +103,15 @@ export async function runSeed(
             TableName: productsTable,
             Key: { id: p.id },
             UpdateExpression:
-              "SET descricaoDetalhada = :d, tagsEstilo = :t, ocasioes = :o, dicasCombinacao = :c, " +
-              "textoIndexacao = :x, enriquecimento = :m",
+              'SET descricaoDetalhada = :d, tagsEstilo = :t, ocasioes = :o, dicasCombinacao = :c, ' +
+              'textoIndexacao = :x, enriquecimento = :m',
             ExpressionAttributeValues: {
-              ":d": e.descricaoDetalhada,
-              ":t": e.tagsEstilo,
-              ":o": e.ocasioes,
-              ":c": e.dicasCombinacao,
-              ":x": texto,
-              ":m": {
-                modelo: config.textModelId,
-                versao: ENRICH_VERSION,
-                geradoEm: agora,
-                hashOrigem: hash,
-              },
+              ':d': e.descricaoDetalhada,
+              ':t': e.tagsEstilo,
+              ':o': e.ocasioes,
+              ':c': e.dicasCombinacao,
+              ':x': texto,
+              ':m': { modelo: config.textModelId, versao: ENRICH_VERSION, geradoEm: agora, hashOrigem: hash },
             },
           }),
         );
@@ -158,11 +119,7 @@ export async function runSeed(
         log(`enriquecido pelo Bedrock: ${p.id}`);
       }
     } catch (err) {
-      resumo.falhas.push({
-        id: p.id,
-        etapa: "enriquecimento",
-        erro: (err as Error).message,
-      });
+      resumo.falhas.push({ id: p.id, etapa: 'enriquecimento', erro: (err as Error).message });
       log(`FALHA no enriquecimento de ${p.id}: ${(err as Error).message}`);
       continue; // sem texto enriquecido não há o que indexar
     }
@@ -170,18 +127,8 @@ export async function runSeed(
     // 3) Embedding do texto consolidado (pulado se texto, modelo e dimensões não mudaram).
     try {
       const docId = `product#${p.id}`;
-      const sourceHash = sha256([
-        config.embedModelId,
-        config.embedDimensions,
-        texto,
-      ]);
-      const indice = await ddb.send(
-        new GetCommand({
-          TableName: indexTable,
-          Key: { docId },
-          ConsistentRead: true,
-        }),
-      );
+      const sourceHash = sha256([config.embedModelId, config.embedDimensions, texto]);
+      const indice = await ddb.send(new GetCommand({ TableName: indexTable, Key: { docId }, ConsistentRead: true }));
       if (!force && indice.Item?.sourceHash === sourceHash) {
         resumo.indexacaoIgnorada++;
         log(`índice já atualizado: ${p.id}`);
@@ -193,7 +140,7 @@ export async function runSeed(
           TableName: indexTable,
           Item: {
             docId,
-            docType: "product",
+            docType: 'product',
             refId: p.id,
             titulo: p.nome.trim(),
             texto,
@@ -208,11 +155,7 @@ export async function runSeed(
       resumo.indexados++;
       log(`indexado (embedding): ${p.id}`);
     } catch (err) {
-      resumo.falhas.push({
-        id: p.id,
-        etapa: "indexacao",
-        erro: (err as Error).message,
-      });
+      resumo.falhas.push({ id: p.id, etapa: 'indexacao', erro: (err as Error).message });
       log(`FALHA na indexação de ${p.id}: ${(err as Error).message}`);
     }
   }

@@ -1,0 +1,33 @@
+flowchart TB
+  U[Navegador ou agente de IA] --> CF[CloudFront<br/>URL pública]
+
+  subgraph SYNC[Síncrono: o cliente espera a resposta]
+    CF -->|"/ , /produto/N.html, robots, sitemap, llms.txt"| S3[(S3 privado<br/>front React + páginas GEO)]
+    CF -->|"/api/*"| APIGW[API Gateway<br/>HTTP API]
+    APIGW --> LC[Lambda catálogo]
+    APIGW --> LP[Lambda pedidos]
+    APIGW --> LB[Lambda busca]
+    APIGW --> LA[Lambda assistente]
+    LC --> DDB[(DynamoDB<br/>Produtos, Pedidos, Índice vetorial)]
+    LP --> DDB
+    LB --> DDB
+    LA --> DDB
+    LB -->|embedding| BR[Amazon Bedrock<br/>Titan Embeddings V2 e Nova Lite]
+    LA -->|embedding e resposta| BR
+  end
+
+  subgraph ASYNC[Assíncrono: segundo plano]
+    LP -. OrderCreated .-> EB[EventBridge]
+    EB -.-> QE[SQS estoque + DLQ]
+    QE -.-> LE[Lambda estoque]
+    LE -.->|atualiza| DDB
+    LE -. OrderConfirmed / OrderRejected .-> EB
+    EB -.-> QN[SQS notificação + DLQ]
+    QN -.-> LN[Lambda notificação]
+    LN -.-> SNS[SNS e-mail]
+    DDB -. DynamoDB Streams .-> LG[Lambda GEO]
+    LG -.->|publica HTML, JSON-LD, sitemap| S3
+  end
+
+  SEED[Custom Resource do CDK<br/>seed idempotente] -.->|enriquece e indexa| DDB
+  SEED -.-> BR

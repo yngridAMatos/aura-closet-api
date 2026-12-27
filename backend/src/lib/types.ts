@@ -29,6 +29,9 @@ export interface ProductRecord extends Partial<Enriquecimento> {
   enriquecimento?: EnriquecimentoMeta;
 }
 
+/** Abaixo ou igual a este número de unidades em um tamanho, a loja avisa "últimas unidades". */
+export const LOW_STOCK_LIMIT = 2;
+
 /** Formato público do produto: compatível com o `Product` que o front já usa (campos novos são opcionais). */
 export interface PublicProduct extends Partial<Enriquecimento> {
   id: number;
@@ -40,6 +43,8 @@ export interface PublicProduct extends Partial<Enriquecimento> {
   descricao: string;
   /** true quando os textos extras vieram de IA (o front deve sinalizar isso ao cliente). */
   geradoPorIA?: boolean;
+  /** Tamanhos com poucas unidades (1 ou 2) e quantas restam, ex.: { M: 1 }. Só existe quando há algum. */
+  ultimasUnidades?: Record<string, number>;
 }
 
 export interface OrderItemRequest {
@@ -73,6 +78,9 @@ export function toPublicProduct(p: ProductRecord): PublicProduct {
     .filter(([, qtd]) => qtd > 0)
     .map(([tam]) => tam)
     .sort((a, b) => SIZE_ORDER.indexOf(a) - SIZE_ORDER.indexOf(b));
+  const ultimas = Object.fromEntries(
+    Object.entries(p.estoque ?? {}).filter(([, qtd]) => qtd > 0 && qtd <= LOW_STOCK_LIMIT),
+  );
   return {
     id: p.id,
     nome: p.nome,
@@ -86,5 +94,6 @@ export function toPublicProduct(p: ProductRecord): PublicProduct {
     ocasioes: p.ocasioes,
     dicasCombinacao: p.dicasCombinacao,
     geradoPorIA: p.enriquecimento ? true : undefined,
+    ultimasUnidades: Object.keys(ultimas).length > 0 ? ultimas : undefined,
   };
 }

@@ -3,6 +3,8 @@ import * as cdk from 'aws-cdk-lib';
 import { ApiStack } from '../lib/api-stack';
 import { readAiSettings } from '../lib/config';
 import { DataStack } from '../lib/data-stack';
+import { FinOpsStack } from '../lib/finops-stack';
+import { GeoStack } from '../lib/geo-stack';
 import { SeedStack } from '../lib/seed-stack';
 import { WebStack } from '../lib/web-stack';
 
@@ -22,11 +24,13 @@ const api = new ApiStack(app, 'AuraClosetApi', {
   env,
   productsTable: data.productsTable,
   ordersTable: data.ordersTable,
+  searchIndexTable: data.searchIndexTable,
+  ai,
   notificationEmail,
 });
-new WebStack(app, 'AuraClosetWeb', { env, apiId: api.httpApi.apiId });
+const web = new WebStack(app, 'AuraClosetWeb', { env, apiId: api.httpApi.apiId });
 
-// Carga automática do catálogo enriquecido (-c seedStrict=true / -c reseed=true).
+// Carga automática do catálogo enriquecido e da base de conhecimento (-c seedStrict=true / -c reseed=true).
 new SeedStack(app, 'AuraClosetSeed', {
   env,
   productsTable: data.productsTable,
@@ -35,3 +39,21 @@ new SeedStack(app, 'AuraClosetSeed', {
   strict: app.node.tryGetContext('seedStrict') === 'true',
   force: app.node.tryGetContext('reseed') === 'true',
 });
+
+// GEO: páginas estáticas com dados estruturados, robots.txt, sitemap.xml, llms.txt e feed do catálogo.
+new GeoStack(app, 'AuraClosetGeo', {
+  env,
+  productsTable: data.productsTable,
+  siteBucket: web.siteBucket,
+  siteUrl: web.siteUrl,
+});
+
+// FinOps (opcional): AWS Budget com alertas por e-mail.  cdk deploy -c budgetEmail=voce@email.com [-c budgetUsd=15]
+const budgetEmail = app.node.tryGetContext('budgetEmail') as string | undefined;
+if (budgetEmail) {
+  new FinOpsStack(app, 'AuraClosetFinOps', {
+    env,
+    email: budgetEmail,
+    limitUsd: Number(app.node.tryGetContext('budgetUsd') ?? 15),
+  });
+}
