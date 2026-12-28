@@ -9,6 +9,7 @@ infraestrutura como código em **AWS CDK** e, no Desafio 2, **IA com Amazon Bedr
 - **Custos e FinOps:** [`docs/CUSTOS.md`](docs/CUSTOS.md)
 - **Heurísticas de Nielsen:** [`docs/HEURISTICAS-NIELSEN.md`](docs/HEURISTICAS-NIELSEN.md)
 - **Relatório do workshop de GEO:** [`docs/RELATORIO-WORKSHOP-GEO.md`](docs/RELATORIO-WORKSHOP-GEO.md)
+- **Avaliação da solução:** [`docs/AVALIACAO.md`](docs/AVALIACAO.md)
 
 ## Sumário
 
