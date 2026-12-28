@@ -44,10 +44,11 @@ export const KNOWLEDGE_DOCS: KbDoc[] = [
     id: 'trocas-e-devolucoes',
     titulo: 'Trocas e devoluções',
     texto:
-      'A cliente pode pedir troca ou devolução em até 7 dias corridos depois de receber a peça, conforme o direito de arrependimento das compras ' +
-      'feitas pela internet. A peça deve estar sem uso, sem lavagem e com as etiquetas. A troca por outro tamanho depende da disponibilidade em estoque. ' +
-      'Para solicitar, a cliente deve falar com a loja pelo WhatsApp informando o número do pedido. ' +
-      'As condições do frete da troca ou devolução são combinadas com a loja no atendimento.',
+      'Em compras pela internet, a cliente pode desistir em até 7 dias corridos depois de receber a peça, sem precisar justificar. ' +
+      'Nesse caso, o valor pago, incluindo o frete, é devolvido, e a loja arca com o frete da devolução. ' +
+      'Se a peça apresentar defeito, a cliente pode reclamar em até 90 dias após o recebimento. ' +
+      'A troca por outro tamanho ou modelo, sem defeito, depende das condições da loja e da disponibilidade em estoque. ' +
+      'Para solicitar, a cliente deve falar com a loja pelo WhatsApp informando o número do pedido.',
   },
   {
     id: 'prazos-e-envio',

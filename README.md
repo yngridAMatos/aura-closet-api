@@ -228,7 +228,7 @@ no S3 a partir do mesmo banco que alimenta a API:
 |---|---|
 | `/` (home) | HTML com a vitrine e as perguntas frequentes, mais JSON-LD `OnlineStore`, `WebSite`, `ItemList` e `FAQPage` |
 | `/produto/N.html` | Página de cada produto com JSON-LD `Product` + `Offer` (preço em BRL, `InStock`/`OutOfStock`) e `BreadcrumbList` |
-| `/robots.txt` | Libera buscadores e agentes de IA (GPTBot, ClaudeBot, PerplexityBot, Google-Extended etc.), bloqueia `/api/` e aponta o sitemap |
+| `/robots.txt` | Libera busca e consultas a pedido do usuário (OAI-SearchBot, ChatGPT-User, Claude-User, Claude-SearchBot, PerplexityBot), bloqueia treino (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot) e `/api/`, e aponta o sitemap |
 | `/sitemap.xml` | Home e todos os produtos |
 | `/llms.txt` | Resumo da loja, catálogo com preços e políticas, em Markdown para modelos de linguagem |
 | `/catalogo.json` | Feed do catálogo (preço numérico, disponibilidade, tamanhos, URL, imagem) |
@@ -337,7 +337,7 @@ docs/      diagramas, custos, heurísticas de Nielsen, relatório do workshop
   mas a revisão humana dos textos continua necessária. O enriquecimento usa só texto; não "vê" as fotos.
 - **As notas mínimas (0,2) são um valor inicial**, sem avaliação formal de qualidade: precisam ser calibradas com o catálogo real e
   recalibradas se ele crescer (`npm run try:search -- "consulta"` mostra a nota de cada documento).
-- **Base de conhecimento pequena e escrita à mão.** As políticas de troca e envio são textos de exemplo, a revisar com a loja.
+- **Base de conhecimento pequena e escrita à mão.** As políticas de troca e envio são escritas à mão e precisam ser atualizadas quando as regras da loja mudarem.
 - **Índice vetorial em `Scan`:** ótimo para dezenas de itens, inadequado para milhares.
 - **A busca depende do Bedrock.** Se ele falhar, o front mostra o erro e oferece o catálogo completo e o filtro por nome.
 - **GEO:** páginas de produto inexistentes respondem com erro do S3 (não há página 404 estática); a disponibilidade no JSON-LD é atualizada em
@@ -349,10 +349,7 @@ docs/      diagramas, custos, heurísticas de Nielsen, relatório do workshop
 
 ## Uso de IA no desenvolvimento
 
-> **Texto de exemplo: ajuste para refletir exatamente o que você fez e ser capaz de defender cada parte.**
-
 Este projeto foi desenvolvido com o apoio de um assistente de IA (Claude, da Anthropic) para propor a arquitetura, escrever e revisar código,
 testes e documentação. A decisão do que construir, a execução dos comandos, a implantação na AWS, os testes na loja publicada e a revisão
-dos textos e das políticas foram feitas por mim. Erros encontrados durante o processo (por exemplo, restrições de permissão do CloudFront na
-conta do bootcamp) foram diagnosticados e resolvidos com ajuste do desenho, não com atalhos. Os prompts usados pelo produto estão
+dos textos e das políticas foram feitas por mim. Erros encontrados durante o processo foram diagnosticados e resolvidos com ajuste do desenho, não com atalhos. Os prompts usados pelo produto estão
 reproduzidos neste README, e os modelos de IA do produto são os do Amazon Bedrock descritos acima.

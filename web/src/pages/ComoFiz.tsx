@@ -105,7 +105,7 @@ function ComoFiz() {
           <Lista
             itens={[
               "Textos gerados por IA podem errar; por isso são marcados e devem ser revisados.",
-              "A base de conhecimento do assistente é pequena e as políticas de troca e envio são textos de exemplo.",
+              "A base de conhecimento do assistente é pequena e as políticas de troca e envio são escritos a mão, devendo ser atualizados periodicamente.",
               "O índice vetorial por varredura não escala para milhares de produtos.",
               "Ainda não há login nem pagamento no site: o pedido é fechado pelo WhatsApp.",
               "A disponibilidade nas páginas para agentes de IA atualiza em cerca de um minuto, não em tempo real.",
