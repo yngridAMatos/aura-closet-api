@@ -1,0 +1,66 @@
+diff --git a/backend/src/geo/render.ts b/backend/src/geo/render.ts
+index d43f4fe..759018b 100644
+--- a/backend/src/geo/render.ts
++++ b/backend/src/geo/render.ts
+@@ -58,6 +58,14 @@ const emEstoque = (p: ProductRecord) => tamanhosDisponiveis(p).length > 0;
+ 
+ // ---------------------------------------------------------------- dados estruturados
+ 
++/** Marcas presentes no nome da peça no catálogo. */
++const MARCAS = ['Bana Bana', 'Cactus', 'Lança Perfume', 'Acostamento'];
++
++/** Atributos da ficha técnica por id. Só entra o que está escrito na descrição oficial. */
++const FICHA: Record<number, { material?: string; usoIndicado?: string }> = {
++  7: { material: 'Cotton', usoIndicado: 'Eventos sofisticados' },
++};
++
+ export function productJsonLd(siteUrl: string, p: ProductRecord) {
+   const pub = toPublicProduct(p);
+   const url = absoluteUrl(siteUrl, productPath(p.id));
+@@ -68,13 +76,15 @@ export function productJsonLd(siteUrl: string, p: ProductRecord) {
+     name: p.nome,
+     sku: String(p.id),
+     category: p.categoria,
+-    description: p.descricaoDetalhada ? `${p.descricao} ${p.descricaoDetalhada}` : p.descricao,
++    // Só a descrição oficial: texto gerado por IA não entra nos dados estruturados.
++    description: p.descricao,
+     image: [absoluteUrl(siteUrl, p.imagem)],
+     url,
+-    brand: { '@type': 'Brand', name: STORE_NAME },
++    brand: { '@type': 'Brand', name: MARCAS.find((m) => p.nome.includes(m)) ?? STORE_NAME },
+     additionalProperty: [
+       { '@type': 'PropertyValue', name: 'Tamanhos disponíveis', value: pub.tamanhos.join(', ') || 'Indisponível' },
+-      ...(p.ocasioes?.length ? [{ '@type': 'PropertyValue', name: 'Ocasiões', value: p.ocasioes.join(', ') }] : []),
++      ...(FICHA[p.id]?.material ? [{ '@type': 'PropertyValue', name: 'Material', value: FICHA[p.id].material }] : []),
++      ...(FICHA[p.id]?.usoIndicado ? [{ '@type': 'PropertyValue', name: 'Uso indicado', value: FICHA[p.id].usoIndicado }] : []),
+     ],
+     offers: {
+       '@type': 'Offer',
+@@ -293,21 +303,14 @@ export function renderHomePage(ctx: GeoContext, produtos: ProductRecord[]): stri
+ 
+ // ---------------------------------------------------------------- arquivos para rastreadores e agentes
+ 
+-const AGENTES_DE_IA = [
+-  'GPTBot',
+-  'OAI-SearchBot',
+-  'ChatGPT-User',
+-  'ClaudeBot',
+-  'Claude-User',
+-  'Claude-SearchBot',
+-  'PerplexityBot',
+-  'Google-Extended',
+-  'Applebot-Extended',
+-];
++// Busca e consultas feitas a pedido de uma pessoa entram; coleta para treino de modelos não.
++const AGENTES_DE_BUSCA = ['OAI-SearchBot', 'ChatGPT-User', 'Claude-User', 'Claude-SearchBot', 'PerplexityBot'];
++const AGENTES_DE_TREINO = ['GPTBot', 'ClaudeBot', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
+ 
+ export function renderRobots(siteUrl: string): string {
+-  const linhas = [`# ${STORE_NAME}: vitrine pública, aberta a buscadores e agentes de IA.`, 'User-agent: *', 'Allow: /', 'Disallow: /api/', ''];
+-  for (const agente of AGENTES_DE_IA) linhas.push(`User-agent: ${agente}`, 'Allow: /', 'Disallow: /api/', '');
++  const linhas = [`# ${STORE_NAME}: aberta a busca e assistentes de IA, fechada para treino de modelos.`, 'User-agent: *', 'Allow: /', 'Disallow: /api/', ''];
++  for (const agente of AGENTES_DE_BUSCA) linhas.push(`User-agent: ${agente}`, 'Allow: /', 'Disallow: /api/', '');
++  for (const agente of AGENTES_DE_TREINO) linhas.push(`User-agent: ${agente}`, 'Disallow: /', '');
+   linhas.push(`Sitemap: ${siteUrl}/sitemap.xml`, '');
+   return linhas.join('\n');
+ }
